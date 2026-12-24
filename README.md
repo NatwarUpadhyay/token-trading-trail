@@ -1,10 +1,11 @@
-# Algo Trading Agent
+# Token Trading Trail
 
-A browser trading terminal for crypto strategies: live markets, strategy backtests,
-paper trading with hard risk limits, and a staged path toward live trading.
+**Algo Trading Agent** — a browser trading terminal for crypto strategies: live markets,
+strategy backtests, paper trading with hard risk limits, and a staged path toward live
+trading.
 
-**Status: paper only.** No real orders are placed anywhere. The paper account lives in
-your browser's storage and starts at $10,000 of fake cash.
+> **Status: paper only.** No real orders are placed anywhere. The paper account lives in
+> your browser's storage and starts at $10,000 of fake cash.
 
 ## What's here
 
@@ -23,22 +24,39 @@ imports, so it can move server-side unchanged:
 
 - `market.ts` — candle and price fetching from Binance's public data endpoint.
 - `indicators.ts` — moving averages and RSI.
-- `strategies.ts` — signal generation and the long-only backtest engine.
+- `strategies.ts` — signal generation (MA crossover, RSI mean reversion) and the long-only backtest engine.
 - `risk.ts` — the deterministic risk layer: `checkOrder()` and the live-trading gate.
 - `paper.ts` — the paper account: fills, positions, daily P&L, kill switch.
 
-Tests for the risk layer are in `src/lib/trading/risk.test.ts` (run with `bunx vitest run`).
+## Tech stack
+
+- **TanStack Start** (React 19, Vite, SSR-ready)
+- **TanStack Router** + **TanStack Query**
+- **Tailwind CSS v4** with shadcn/ui (Radix) components
+- **Recharts** for charts
+- **Vitest** + Testing Library for tests
 
 ## Run it locally
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
+git clone https://github.com/NatwarUpadhyay/token-trading-trail.git
+cd token-trading-trail
 npm i        # or: bun install
 npm run dev  # or: bun run dev
 ```
 
-Then open the URL the dev server prints.
+Then open the URL the dev server prints. No API keys are needed — market data comes from
+Binance's public endpoint.
+
+## Tests
+
+```sh
+npm test     # or: bun run test
+```
+
+Tests for the risk layer are in `src/lib/trading/risk.test.ts`; routing tests are in
+`src/test/`. Run the linter with `npm run lint` and the production build with
+`npm run build`.
 
 ## Rules this project follows
 
@@ -46,9 +64,17 @@ Then open the URL the dev server prints.
   without going through `checkOrder()`.
 - **No AI call may place an order.** Any AI involvement is advisory only.
 - **Exchange keys stay in server secrets.** They never go in this repository. Live trading
-  needs two gates: the server dry-run flag turned off, and a typed confirmation phrase.
+  needs two gates: the server dry-run flag turned off, and a typed confirmation phrase
+  (`I UNDERSTAND THIS USES REAL FUNDS`).
 
 ## Roadmap
 
-See `roadmap.md` for the staged plan: demo testing first, then exchange testnet keys held
-as server secrets, then live trading at a small size behind both gates.
+See [`roadmap.md`](roadmap.md) for the full checklist.
+
+- **Phase 1 — Demo testing (in progress):** live prices, strategies, backtester, paper
+  account, and the risk layer are done. Next: cloud-saved accounts, an auto-trader on
+  paper, market-structure signals, and walk-forward backtests.
+- **Phase 2 — Exchange testnet:** Binance testnet keys kept as server secrets, order sync,
+  alerts, and an AI advisor that reviews but never trades.
+- **Phase 3 — Live (small size):** two-gate live switch, low starting limits, daily
+  reports, auto kill switch, and a Solana DEX adapter.
