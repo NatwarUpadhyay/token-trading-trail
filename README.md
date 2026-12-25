@@ -1,80 +1,159 @@
 # Token Trading Trail
 
-**Algo Trading Agent** — a browser trading terminal for crypto strategies: live markets,
-strategy backtests, paper trading with hard risk limits, and a staged path toward live
-trading.
+[![CI](https://github.com/NatwarUpadhyay/token-trading-trail/actions/workflows/ci.yml/badge.svg)](https://github.com/NatwarUpadhyay/token-trading-trail/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](src/lib/trading)
+[![Rust](https://img.shields.io/badge/Rust-engine-000000?logo=rust&logoColor=white)](crates/engine)
+[![Go](https://img.shields.io/badge/Go-collector-00ADD8?logo=go&logoColor=white)](services/collector)
 
-> **Status: paper only.** No real orders are placed anywhere. The paper account lives in
-> your browser's storage and starts at $10,000 of fake cash.
+**A paper-trading terminal for crypto strategies.** Live Binance prices, two
+strategies, a backtester, a paper account with hard risk limits, and a locked
+two-gate path toward live trading.
 
-## What's here
+> **Paper only.** No real orders are placed anywhere. The paper account lives in
+> your browser storage and starts with $10,000 of fake cash. This is not
+> financial advice.
+
+## Screens
 
 | Page | What it does |
 | --- | --- |
-| **Markets** | Live prices for BTC, ETH, SOL and BNB (Binance public data), a price chart with moving averages, an RSI panel, and the latest signal from each strategy. |
-| **Backtest** | Runs a strategy over real historical candles and reports return, win rate, profit factor, max drawdown and expectancy, with an equity curve and a trade list. |
-| **Paper Trading** | An order ticket, open positions with live P&L and automatic stop-losses, and a fill ledger — all against the fake account. |
-| **Risk & Live** | The hard limits every order must pass (per-trade size, daily loss, drawdown, concurrent positions, order cooldown), a kill switch, and the locked two-gate "go live" panel. |
-| **Roadmap** | The three phases: demo testing, exchange testnet, then live at small size. |
+| **Markets** | Prices for BTC, ETH, SOL, BNB, a chart with moving averages, an RSI panel, and the current signal per strategy. |
+| **Backtest** | Runs a strategy on real candles and reports return, win rate, profit factor, max drawdown and expectancy, with an equity curve. |
+| **Paper Trading** | Order ticket, positions with live P&L and stop losses, fill ledger. |
+| **Risk & Live** | The limits every order must pass, a kill switch, and the two-gate "go live" panel. |
+| **Roadmap** | Phase 1 demo, phase 2 exchange testnet, phase 3 live at small size. |
 
-## Where the logic lives
+## Architecture
 
-All trading logic is in plain TypeScript modules under `src/lib/trading/`, with no UI
-imports, so it can move server-side unchanged:
+```mermaid
+flowchart LR
+  subgraph Browser
+    UI[React pages] --> TS[src/lib/trading:\nrisk, indicators, strategies, backtest, paper]
+  end
+  subgraph Services
+    COL[Go collector\nservices/collector] -->|cache| R[(Redis)]
+    COL -->|store| PG[(PostgreSQL /\nTimescaleDB)]
+    COL -->|public klines| BIN[(Binance data API)]
+  end
+  TS -. optional candles .-> COL
+  subgraph Engine
+    RS[Rust engine\ncrates/engine] --> |CLI: backtest from JSON| REPORT[KPIs + trades JSON]
+  end
+```
 
-- `market.ts` — candle and price fetching from Binance's public data endpoint.
-- `indicators.ts` — moving averages and RSI.
-- `strategies.ts` — signal generation (MA crossover, RSI mean reversion) and the long-only backtest engine.
-- `risk.ts` — the deterministic risk layer: `checkOrder()` and the live-trading gate.
-- `paper.ts` — the paper account: fills, positions, daily P&L, kill switch.
+Two copies of the trading rules exist on purpose:
 
-## Tech stack
+- `src/lib/trading/*.ts` runs in the browser for instant feedback.
+- `crates/engine` is the same indicators, signals and backtest in Rust. It is
+  deterministic and runs from the command line on server data.
 
-- **TanStack Start** (React 19, Vite, SSR-ready)
-- **TanStack Router** + **TanStack Query**
-- **Tailwind CSS v4** with shadcn/ui (Radix) components
-- **Recharts** for charts
-- **Vitest** + Testing Library for tests
+Default parameters are the same in both (fast 10, slow 30, RSI 14, 30/70,
+0.1% fee per side, 2% stop). The TypeScript code is the source of truth.
 
-## Run it locally
+## Run the web app
 
-```sh
+```bash
 git clone https://github.com/NatwarUpadhyay/token-trading-trail.git
 cd token-trading-trail
-npm i        # or: bun install
-npm run dev  # or: bun run dev
+bun install      # or: npm i
+bun run dev      # or: npm run dev
 ```
 
-Then open the URL the dev server prints. No API keys are needed — market data comes from
-Binance's public endpoint.
+Open the URL the dev server prints. No API keys are needed. Market data comes
+from Binance's public endpoint.
 
-## Tests
+Tests and build:
 
-```sh
-npm test     # or: bun run test
+```bash
+bun run test     # 7 tests: risk layer + routing
+bun run build
 ```
 
-Tests for the risk layer are in `src/lib/trading/risk.test.ts`; routing tests are in
-`src/test/`. Run the linter with `npm run lint` and the production build with
-`npm run build`.
+## Rust backtest engine
+
+```bash
+cd crates/engine
+cargo test
+# candles.json is a JSON array: [{"t":1700000000000,"o":1,"h":1,"l":1,"c":1,"v":1}, ...]
+cargo run --release -- backtest --strategy rsi_revert < candles.json
+```
+
+Options: `--fast`, `--slow`, `--rsi-period`, `--rsi-low`, `--rsi-high`,
+`--capital`, `--stop-pct`, `--fee`, `--file PATH`. The output is JSON with
+`kpis` and `trades`. It reads stdin when `--file` is absent.
+
+## Go collector
+
+The collector fetches Binance candles, caches them in Redis for 30 seconds,
+stores them in PostgreSQL, and serves them for other clients.
+
+```bash
+cd services/collector
+go test ./...
+REDIS_URL=redis://localhost:6379/0 \
+DATABASE_URL=postgres://ttt:ttt@localhost:5432/ttt?sslmode=disable \
+go run .
+curl "http://localhost:8080/candles?symbol=BTCUSDT&interval=1h&limit=200"
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | HTTP port |
+| `REDIS_URL` | none | Cache; falls back to in-memory when missing or down |
+| `DATABASE_URL` | none | PostgreSQL store; off when missing |
+| `SYMBOLS` | `BTCUSDT,ETHUSDT,SOLUSDT,BNBUSDT` | Allowed symbols |
+| `BINANCE_BASE` | `https://data-api.binance.vision/api/v3` | Upstream klines endpoint |
+
+Endpoints: `GET /healthz`, `GET /candles?symbol=&interval=&limit=` (intervals
+`15m`, `1h`, `4h`, `1d`; limit 1-1000).
+
+With TimescaleDB, run `services/collector/migrations/001_candles.sql` once to
+turn the table into a hypertable.
+
+## Full stack with Docker Compose
+
+```bash
+docker compose up --build
+```
+
+This starts web (port 3000), collector (8080), Redis and TimescaleDB. The
+collector does not need Redis or Postgres to run; it falls back and reports
+that on `/healthz`.
+
+## Deploy the collector on Azure
+
+```bash
+az group create -n rg-ttt -l westeurope
+az deployment group create -g rg-ttt -f infra/bicep/main.bicep \
+  -p collectorImage=ghcr.io/<you>/ttt-collector:latest \
+     postgresAdminPassword='<strong-password>'
+```
+
+The Bicep template creates a Container Apps environment, the collector app,
+Azure Cache for Redis, PostgreSQL Flexible Server, and Log Analytics. The web
+front end is static and can be hosted on any static host.
 
 ## Rules this project follows
 
-- **Every order passes the risk layer.** No path — including the UI — may place an order
-  without going through `checkOrder()`.
-- **No AI call may place an order.** Any AI involvement is advisory only.
-- **Exchange keys stay in server secrets.** They never go in this repository. Live trading
-  needs two gates: the server dry-run flag turned off, and a typed confirmation phrase
-  (`I UNDERSTAND THIS USES REAL FUNDS`).
+- **Every order passes the risk layer.** `checkOrder()` checks size, daily
+  loss, drawdown, position count, cooldown and the kill switch.
+- **No AI call may place an order.** AI is advisory only.
+- **Exchange keys stay in server secrets.** They never go in this repository.
+- **Live trading needs two gates:** the server dry-run flag is off, and the
+  user types `I UNDERSTAND THIS USES REAL FUNDS`.
 
 ## Roadmap
 
-See [`roadmap.md`](roadmap.md) for the full checklist.
+See [`roadmap.md`](roadmap.md). Highlights:
 
-- **Phase 1 — Demo testing (in progress):** live prices, strategies, backtester, paper
-  account, and the risk layer are done. Next: cloud-saved accounts, an auto-trader on
-  paper, market-structure signals, and walk-forward backtests.
-- **Phase 2 — Exchange testnet:** Binance testnet keys kept as server secrets, order sync,
-  alerts, and an AI advisor that reviews but never trades.
-- **Phase 3 — Live (small size):** two-gate live switch, low starting limits, daily
-  reports, auto kill switch, and a Solana DEX adapter.
+- Phase 1 (done here): live prices, strategies, backtester, paper account, risk
+  layer, Go collector with Redis/Postgres, Rust backtest engine.
+- Phase 2: exchange testnet keys, order sync, alerts, AI review queue.
+- Phase 3: two-gate live switch at small size, daily reports, auto kill switch.
+- Next: wire the web Backtest page to the Rust engine via WASM or the
+  collector, and save paper accounts server-side.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
